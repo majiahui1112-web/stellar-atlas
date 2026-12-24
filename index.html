@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070d17">
+  <meta name="description" content="一张可以亲手探索的互动星图。">
+  <title>星图漫游 · Stellar Atlas</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%230a111e'/%3E%3Cpath d='M20 4Q22 18 36 20Q22 22 20 36Q18 22 4 20Q18 18 20 4' fill='%23f4c891'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <header class="site-header">
+    <a class="wordmark" href="#home"><span aria-hidden="true">✦</span> 星图漫游</a>
+    <nav aria-label="主导航">
+      <a href="#atlas">星图</a>
+      <a href="#trail">我的足迹</a>
+    </nav>
+  </header>
+  <main id="view"></main>
+  <dialog id="quiz" aria-labelledby="quiz-title">
+    <form method="dialog" class="dialog-close"><button aria-label="关闭答题">×</button></form>
+    <div id="quiz-body"></div>
+  </dialog>
+</body>
+</html>
