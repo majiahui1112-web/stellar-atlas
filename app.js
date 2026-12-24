@@ -1,18 +1,20 @@
 import { galaxies, questions } from './catalog.js';
-import { makeSky } from './sky.js';
+import { makeSky, PASSAGE_DURATION } from './sky.js?v=2';
 
 const view = document.querySelector('#view');
 const dialog = document.querySelector('#quiz');
 const quizBody = document.querySelector('#quiz-body');
-const updateSky = makeSky(document.querySelector('#sky'));
+const sky = makeSky(document.querySelector('#sky'));
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const storageKey = 'stellar-atlas.trail';
-const markerPositions = [[16, 58], [39, 30], [64, 56], [86, 35]];
 const topics = galaxies.flatMap(galaxy => galaxy.topics.map(topic => ({ ...topic, galaxy })));
 let active = 0;
 let page = 'home';
 let gesture = { last: -Infinity, distance: 0, handled: false };
 let record = readRecord();
 let attempt;
+let passageTimer;
+let focusAtlas = false;
 
 function readRecord() {
   try {
@@ -36,18 +38,33 @@ function pageTitle(text) {
 
 function home() {
   return '<section class="hero"><div class="hero-copy"><p class="eyebrow">Stellar Atlas</p>' +
-    '<h1>星图漫游</h1><p>穿过星光，去看看每片星域里有什么。</p>' +
-    '<a class="pill primary" href="#atlas">开始探索 <span aria-hidden="true">→</span></a></div></section>';
+    '<h1>星图漫游</h1><div class="hero-rule" aria-hidden="true"></div>' +
+    '<a class="pill primary" href="#atlas" id="begin-passage">开始探索 <span aria-hidden="true">→</span></a>' +
+    '</div></section>';
+}
+
+function startPassage() {
+  page = 'passage';
+  document.body.dataset.view = page;
+  view.innerHTML = '<section class="passage"><button type="button" class="pill" id="skip-passage">跳过开场 <span aria-hidden="true">→</span></button></section>';
+  view.querySelector('#skip-passage').focus({ preventScroll: true });
+  sky.setScene(page, active);
+  passageTimer = setTimeout(finishPassage, PASSAGE_DURATION);
+}
+
+function finishPassage() {
+  clearTimeout(passageTimer);
+  focusAtlas = true;
+  location.hash = 'atlas';
 }
 
 function atlas() {
-  const markers = galaxies.map((galaxy, index) => {
-    const [x, y] = markerPositions[index];
-    return '<button class="marker" type="button" data-galaxy="' + index + '" aria-pressed="' + (active === index) +
-      '" style="--x:' + x + '%;--y:' + y + '%;--accent:' + galaxy.tone + '">' +
-      '<span class="marker-label"><strong>' + galaxy.title + '</strong><small>' + galaxy.english + '</small></span></button>';
-  });
-  return '<section class="atlas"><div><p class="eyebrow">Stellar Atlas</p><h1>探索星图</h1></div>' +
+  const markers = galaxies.map((galaxy, index) =>
+    '<button class="marker" type="button" data-galaxy="' + index + '" aria-pressed="' + (active === index) +
+    '" style="--accent:' + galaxy.tone + '"><span class="marker-target" aria-hidden="true"></span>' +
+    '<span class="marker-label"><strong>' + galaxy.title + '</strong><small>' + galaxy.english + '</small></span></button>');
+  return '<section class="atlas"><header class="atlas-heading"><div><p class="eyebrow">Stellar Atlas</p>' +
+    '<h1 tabindex="-1">探索星图</h1></div><p class="atlas-help">点选星系<span class="desktop-help">，也可用滚轮或方向键</span></p></header>' +
     '<div class="atlas-map" role="group" aria-label="选择星系">' + markers.join('') + '</div>' +
     '<div class="atlas-detail" aria-live="polite"></div></section>';
 }
@@ -57,35 +74,47 @@ function updateAtlas() {
   const detail = view.querySelector('.atlas-detail');
   view.querySelectorAll('.marker').forEach((marker, i) => marker.setAttribute('aria-pressed', String(i === active)));
   detail.style.setProperty('--accent', galaxy.tone);
-  detail.innerHTML = '<div><h2>' + galaxy.title + '</h2><small>' + galaxy.subtitle + '</small></div>' +
+  detail.innerHTML = '<div class="atlas-detail-title"><h2>' + galaxy.title + '</h2><small>' + galaxy.subtitle + '</small></div>' +
     '<p class="atlas-description">' + galaxy.description + '</p>' +
     (galaxy.topics.length ? '<a class="pill primary" href="#galaxy/' + galaxy.id + '">进入' + galaxy.title + ' <span aria-hidden="true">↗</span></a>' : '');
-  updateSky('atlas', active);
+  sky.setScene('atlas', active);
 }
 
 function topicList(items) {
   return '<ul class="topic-list">' + items.map(topic => {
     const visited = record.read.includes(topic.id);
     return '<li><a href="#topic/' + topic.id + '"><strong>' + topic.title +
-      (visited ? '<span class="badge">已读</span>' : '') + '</strong><small>' + topic.intro + '</small></a></li>';
+      (visited ? '<span class="badge">已读</span>' : '') + '</strong><small>' + topic.intro + '</small>' +
+      '<span class="topic-arrow" aria-hidden="true">↗</span></a></li>';
   }).join('') + '</ul>';
 }
 
 function galaxyPage(galaxy) {
-  return '<section class="reading"><a class="back" href="#atlas">← 返回星图</a><p class="eyebrow">' + galaxy.english + '</p>' +
-    '<h1>' + galaxy.title + '</h1><p class="summary">' + galaxy.description + '</p>' + topicList(galaxy.topics) + '</section>';
+  return '<section class="galaxy-page" style="--accent:' + galaxy.tone + '"><header class="galaxy-stage">' +
+    '<canvas class="scene-art galaxy-art" data-art="' + active + '" data-variant="0" aria-hidden="true"></canvas>' +
+    '<div class="galaxy-stage-copy"><a class="back" href="#atlas">← 返回星图</a><p class="eyebrow">' + galaxy.english + '</p>' +
+    '<h1>' + galaxy.title + '</h1><p class="summary">' + galaxy.description + '</p></div></header>' +
+    '<section class="galaxy-directory" aria-labelledby="directory-title"><h2 id="directory-title">专题目录</h2>' +
+    topicList(galaxy.topics) + '</section></section>';
 }
 
 function topicPage(topic) {
   const visited = record.read.includes(topic.id);
-  return '<article class="reading"><a class="back" href="#galaxy/' + topic.galaxy.id + '">← 返回' + topic.galaxy.title + '</a>' +
-    '<p class="eyebrow">' + topic.galaxy.title + '</p><h1>' + topic.title + '</h1><p class="summary">' + topic.intro + '</p>' +
-    '<div class="article-copy">' + topic.sections.map(([heading, copy]) =>
-      '<section><h2>' + heading + '</h2><p>' + copy + '</p></section>').join('') + '</div>' +
-    '<div class="actions"><button type="button" class="pill" data-read="' + topic.id + '"' + (visited ? ' disabled' : '') + '>' +
+  const variant = topic.galaxy.topics.findIndex(item => item.id === topic.id);
+  const chapters = topic.sections.map(([heading], index) =>
+    '<li><button type="button" data-chapter="' + index + '">' + heading + '</button></li>').join('');
+  return '<article class="reading topic-page" style="--accent:' + topic.galaxy.tone + '">' +
+    '<a class="back" href="#galaxy/' + topic.galaxy.id + '">← 返回' + topic.galaxy.title + '</a>' +
+    '<header class="topic-hero"><canvas class="scene-art topic-art" data-art="' + active + '" data-variant="' + variant + '" aria-hidden="true"></canvas>' +
+    '<div class="topic-hero-copy"><p class="eyebrow">' + topic.galaxy.title + ' · ' + topic.galaxy.english + '</p>' +
+    '<h1>' + topic.title + '</h1><p class="summary">' + topic.intro + '</p></div></header>' +
+    '<div class="topic-layout"><nav class="chapter-nav" aria-label="专题目录"><h2>目录</h2><ul>' + chapters + '</ul></nav>' +
+    '<div class="article-copy">' + topic.sections.map(([heading, copy], index) =>
+      '<section><h2 tabindex="-1" id="chapter-' + index + '">' + heading + '</h2><p>' + copy + '</p></section>').join('') +
+    '<div class="actions article-actions"><button type="button" class="pill" data-read="' + topic.id + '"' + (visited ? ' disabled' : '') + '>' +
     (visited ? '已标记为已读' : '标记为已读') + '</button>' +
     (topic.id === 'prototype' ? '<button type="button" class="pill primary" id="open-quiz">开始答题 <span aria-hidden="true">↗</span></button>' : '') +
-    '</div></article>';
+    '</div></div></div></article>';
 }
 
 function trail() {
@@ -96,18 +125,22 @@ function trail() {
 }
 
 function render() {
+  clearTimeout(passageTimer);
   if (dialog.open) dialog.close();
   const [route, id] = location.hash.slice(1).split('/');
   const galaxy = galaxies.find(item => item.id === id && item.topics.length);
   const topic = topics.find(item => item.id === id);
   page = route === 'atlas' || route === 'trail' ||
     (route === 'galaxy' && galaxy) || (route === 'topic' && topic) ? route : 'home';
+  document.body.dataset.view = page;
   scrollTo(0, 0);
 
   if (page === 'atlas') {
     view.innerHTML = atlas();
+    gesture = { last: -Infinity, distance: 0, handled: false };
     pageTitle('探索星图');
     updateAtlas();
+    if (focusAtlas) view.querySelector('h1').focus({ preventScroll: true });
   } else if (page === 'galaxy') {
     active = galaxies.indexOf(galaxy);
     view.innerHTML = galaxyPage(galaxy);
@@ -124,7 +157,9 @@ function render() {
     pageTitle('星图漫游');
   }
 
-  if (page !== 'atlas') updateSky(page, page === 'home' ? 0 : active);
+  focusAtlas = false;
+  if (page !== 'atlas') sky.setScene(page, page === 'home' ? 0 : active);
+  sky.paintArtwork();
   document.querySelectorAll('.site-header nav a').forEach(link => {
     if (link.hash === '#' + page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -137,6 +172,7 @@ function choose(index) {
 }
 
 function openQuiz() {
+  dialog.style.setProperty('--accent', galaxies[active].tone);
   attempt = { current: 0, answers: [] };
   renderQuiz();
   dialog.showModal();
@@ -172,6 +208,21 @@ function showScore() {
 }
 
 view.addEventListener('click', event => {
+  if (event.target.closest('#begin-passage') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    if (!reducedMotion.matches) {
+      event.preventDefault();
+      startPassage();
+    } else {
+      focusAtlas = true;
+    }
+  }
+  if (event.target.closest('#skip-passage')) finishPassage();
+  const chapter = event.target.closest('[data-chapter]');
+  if (chapter) {
+    const heading = document.getElementById('chapter-' + chapter.dataset.chapter);
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'start' });
+  }
   const galaxy = event.target.closest('[data-galaxy]');
   if (galaxy) choose(Number(galaxy.dataset.galaxy));
   const read = event.target.closest('[data-read]');
@@ -229,6 +280,10 @@ document.addEventListener('wheel', event => {
 }, { passive: true });
 
 document.addEventListener('keydown', event => {
+  if (page === 'passage' && event.key === 'Escape') {
+    finishPassage();
+    return;
+  }
   if (page !== 'atlas' || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
   event.preventDefault();
@@ -236,5 +291,8 @@ document.addEventListener('keydown', event => {
   if (event.target.closest('.atlas-map')) view.querySelectorAll('.marker')[active].focus();
 });
 
+reducedMotion.addEventListener('change', event => {
+  if (page === 'passage' && event.matches) finishPassage();
+});
 addEventListener('hashchange', render);
 render();
